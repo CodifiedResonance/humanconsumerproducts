@@ -1,4 +1,4 @@
-/* The caster: say it, it travels down the nerve, it forms in light above the device. */
+/* The caster: say it, it travels down the nerve, it forms in light above the opening. */
 (function () {
   const canvas = document.getElementById('mind');
   const buttons = [...document.querySelectorAll('#thoughts button')];
@@ -8,56 +8,92 @@
   const { gl, cam } = mind;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const small = Math.min(innerWidth, innerHeight) < 600;
-  const PITCH = 0.2, N = small ? 9000 : 14000;
+  const PITCH = 0.27, N = small ? 9000 : 14000;
 
-  // ---- the device: a turned profile, lit by what it casts ----
-  const lathe = (() => {
-    // radius, height, material (0 stone, 1 brass, 2 glass)
-    const P = [[0, -0.012, 2], [0.35, -0.012, 2], [0.352, -0.012, 1], [0.362, 0, 1], [0.374, 0, 1], [0.38, -0.006, 0], [0.545, -0.006, 0],
-      [0.55, -0.002, 1], [0.566, -0.003, 1], [0.58, -0.013, 1], [0.584, -0.03, 1], [0.58, -0.036, 0], [0.58, -0.2, 0], [0.57, -0.226, 0], [0.545, -0.24, 0]];
-    const v = [], n = 128;
-    for (let i = 1; i < P.length; i++) {
-      const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nr = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
-      for (let k = 0; k < n; k++) {
-        const q = [k, k + 1].map((j) => { const t = (j / n) * Math.PI * 2; return [Math.cos(t), Math.sin(t)]; });
-        const pt = (p, c) => v.push(p[0] * c[0], p[1], p[0] * c[1], nr * c[0], ny, nr * c[1], b[2]);
-        pt(a, q[0]); pt(b, q[0]); pt(b, q[1]); pt(a, q[0]); pt(b, q[1]); pt(a, q[1]);
-      }
+  // ---- the opening ----
+  // The device's final shape isn't known, so it isn't drawn. What is certain: light comes out of something.
+  // Only the opening is defined; around it a shoulder of dark material catches the light and is lost again.
+  const RIM = 0.42, EDGE = 0.446, LOST = 1.1;
+  const surface = (() => {
+    const v = [], n = 160, radii = [0, RIM];
+    for (let i = 0; i <= 5; i++) radii.push(RIM + ((EDGE - RIM) * (i + 1)) / 6);
+    for (let i = 1; i <= 16; i++) radii.push(EDGE + ((LOST - EDGE) * i) / 16);
+    const y = (q) => (q <= EDGE ? 0 : -0.26 * Math.pow((q - EDGE) / (LOST - EDGE), 1.7));
+    for (let i = 1; i < radii.length; i++) for (let k = 0; k < n; k++) {
+      const a = (k / n) * 6.283185, b = ((k + 1) / n) * 6.283185, r0 = radii[i - 1], r1 = radii[i];
+      const at = (r, t) => [r * Math.cos(t), y(r), r * Math.sin(t)];
+      v.push(...at(r0, a), ...at(r1, a), ...at(r1, b), ...at(r0, a), ...at(r1, b), ...at(r0, b));
     }
-    return { n: v.length / 7, b: mind.buffer(new Float32Array(v)) };
+    return { n: v.length / 3, b: mind.buffer(new Float32Array(v)) };
   })();
-  const device = mind.program(`attribute vec3 aP, aN; attribute float aM; ${mind.PROJECT}
-    varying vec3 vP, vN; varying float vM;
-    void main(){ vP = aP; vN = aN; vM = aM; gl_Position = clip(px(view(aP))); }`,
-  `precision highp float; varying vec3 vP, vN; varying float vM; uniform mat3 uR; uniform float uGlow, uFlash; ${mind.DITHER}
-    float room(vec3 r){ // what the metal sees: two dim presences in the dark
-      return pow(max(dot(r, normalize(vec3(-.75, .5, .35))), 0.), 9.) + .55 * pow(max(dot(r, normalize(vec3(.8, .35, -.2))), 0.), 14.) + .25 * pow(max(dot(r, normalize(vec3(.35, .3, 1.))), 0.), 24.);
-    }
+  const opening = mind.program(`attribute vec3 aP; ${mind.PROJECT} varying vec3 vP;
+    void main(){ vP = aP; gl_Position = clip(px(view(aP))); }`,
+  `#extension GL_OES_standard_derivatives : enable
+    precision highp float; varying vec3 vP; uniform mat3 uR; uniform float uD, uGlow, uFlash, uIn, uRun; ${mind.DITHER}
+    const float RIM = ${RIM}, EDGE = ${EDGE}, LOST = ${LOST.toFixed(1)}, DEEP = .21;
+    // hairlines that stay hairlines at any size, and melt to their average when too fine to draw
+    float lines(float x, float w){ float f = fwidth(x), d = abs(fract(x - .5) - .5); return mix(1. - smoothstep(w, w + f * 1.2, d), w * 2., clamp(f * 1.6 - .35, 0., 1.)); }
     void main(){
-      vec3 n = normalize(vN), e = normalize(vec3(uR[0][2], uR[1][2], uR[2][2]) * 7. - vP), r = reflect(-e, n);
-      vec3 L = vec3(0., .75, 0.) - vP; float d2 = dot(L, L); L = normalize(L);
-      float glare = max(dot(n, L), 0.) / (.4 + d2) * (uGlow * .55 + uFlash * .5);
-      float key = max(dot(n, normalize(vec3(-.6, .55, .5))), 0.);
-      vec3 warm = vec3(1., .86, .72), c;
-      if (vM < .5) c = vec3(.105, .092, .086) * (key * .34 + .05) + vec3(.20, .17, .15) * warm * glare + vec3(.05, .045, .043) * room(r);
-      else if (vM < 1.5) c = vec3(.80, .62, .42) * (room(r) * .85 + .035 + glare * .55);
-      else {
-        float q = length(vP.xz) / .35;
-        c = vec3(.012, .011, .014) + warm * (exp(-q * q * 3.2) * (.10 + .34 * uGlow) + uFlash * .5 * exp(-q * q * 2.)) + vec3(.10) * room(r);
+      vec3 eye = vec3(uR[0][2], uR[1][2], uR[2][2]) * uD, e = normalize(eye - vP);
+      float r = length(vP.xz), th = atan(vP.z, vP.x);
+      vec3 warm = vec3(1., .87, .74), white = vec3(1., .96, .90), c = vec3(0.); float a = 1.;
+      float fine = max(.0035, fwidth(r) * .85), hair = exp(-pow((r - RIM - .005) / fine, 2.)) * pow(.0035 / fine, .35);
+      float power = .10 + .62 * uGlow + .85 * uFlash;
+      // the thought arrives: light runs both ways round the rim from where the nerve touches it
+      float gap = abs(mod(th - uIn + 9.42478, 6.283185) - 3.14159);
+      float front = uRun * 3.6, run = smoothstep(front, front - .5, gap) * exp(-max(0., uRun - .55) * 2.6) * step(.001, uRun);
+      if (r < RIM) {
+        // look down through the glass into the well
+        vec3 d = refract(-e, vec3(0., 1., 0.), .70);
+        float tf = DEEP / -d.y; vec2 f = vP.xz + d.xz * tf; float fr = length(f) / RIM;
+        if (fr < 1.) {
+          float core = exp(-fr * fr * 7.), halo = exp(-fr * fr * 1.5);
+          float ring = lines(fr * 9., .05) * (.30 + .7 * halo);
+          float fan = lines(atan(f.y, f.x) * 72. / 6.283185, .07) * smoothstep(.22, .5, fr) * smoothstep(1., .8, fr), shut = smoothstep(1., .90, fr);
+          c = white * core * power * 1.25 + warm * power * (halo * .20 + ring * .20 + fan * .085); c *= .25 + .75 * shut;
+        } else {
+          float A = dot(d.xz, d.xz), B = dot(vP.xz, d.xz), C = r * r - RIM * RIM;
+          float t = (-B + sqrt(max(0., B * B - A * C))) / A, h = clamp(-d.y * t / DEEP, 0., 1.); // 0 at the lip, 1 at the floor
+          float step_ = lines(h * 8., .07);
+          c = warm * power * (.022 + .30 * pow(h, 2.2) + step_ * (.05 + .34 * h * h)) * (.25 + .75 * smoothstep(1., .86, h));
+        }
+        float fres = pow(1. - max(e.y, 0.), 5.);
+        c += warm * uGlow * fres * .10 * smoothstep(RIM, 0., r);          // the cast, faint in the glass
+        c *= smoothstep(RIM, RIM - .012, r) * .65 + .35;                    // the lip shades its own edge
+      } else if (r < EDGE) {
+        float u = (r - RIM) / (EDGE - RIM), nl = u * 2. - 1.;               // a rounded lip, -1 inside, 1 outside
+        vec2 o = vP.xz / r; vec3 n = normalize(vec3(o.x * nl, 1. - .55 * nl * nl, o.y * nl)), q = reflect(-e, n);
+        float inner = smoothstep(.62, 0., u);
+        float room = pow(max(dot(q, normalize(vec3(-.72, .55, .42))), 0.), 14.) + .5 * pow(max(dot(q, normalize(vec3(.8, .4, -.3))), 0.), 20.);
+        c = warm * (inner * power * .34 + room * .26 + .012) + white * run * .3;
+      } else {
+        float u = (r - EDGE) / (LOST - EDGE), slope = 1.7 * .26 * pow(u, .7) / (LOST - EDGE);
+        vec2 o = vP.xz / r; vec3 n = normalize(vec3(o.x * slope, 1., o.y * slope));
+        vec3 L = vec3(0., .85, 0.) - vP; float d2 = dot(L, L); L /= sqrt(d2);
+        float lost = pow(1. - smoothstep(0., .72, u), 1.6);
+        float sheen = pow(max(dot(n, normalize(L + e)), 0.), 22.);
+        float key = pow(max(dot(reflect(-e, n), normalize(vec3(-.72, .55, .42))), 0.), 7.);
+        c = warm * ((.030 * max(dot(n, L), 0.) + .10 * sheen) * (uGlow + uFlash) / (.5 + d2) + .030 * key + .003);
+        c += warm * exp(-u * 26.) * (.10 * power + .25 * run);              // spill from the lip
+        float facing = smoothstep(.02, .30, dot(n, e));                     // no silhouette: it turns away into the dark
+        c *= lost * facing;
+        a = (1. - smoothstep(.25, .9, u)) * facing;
       }
-      gl_FragColor = vec4(c + dither(), 1.);
+      float uneven = .62 + .38 * cos(th * 2. + .9) * cos(th - .6);
+      c += white * hair * (power * .60 * uneven + .05 + run * 1.1);
+      gl_FragColor = vec4(c + dither() * a, a);
     }`);
 
   // ---- soft light: the pool on the table, and the column rising from the glass ----
   const quad = mind.buffer(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]));
   const pool = mind.program(`attribute vec2 aQ; ${mind.PROJECT} varying vec2 vQ;
-    void main(){ vQ = aQ * 3.4; gl_Position = clip(px(view(vec3(vQ.x, -.241, vQ.y)))); }`,
+    void main(){ vQ = aQ * 3.4; gl_Position = clip(px(view(vec3(vQ.x, -.27, vQ.y)))); }`,
   `precision highp float; varying vec2 vQ; uniform float uGlow, uFlash; ${mind.DITHER}
     void main(){ float r = length(vQ);
-      float a = exp(-r * 1.75) * (.045 + .20 * uGlow + .16 * uFlash) * smoothstep(.5, .95, r) * smoothstep(3.4, 2., r);
+      float a = exp(-r * 1.75) * (.045 + .20 * uGlow + .16 * uFlash) * smoothstep(.45, 1.7, r) * smoothstep(3.4, 2., r);
       gl_FragColor = vec4(vec3(1., .82, .68) * a + dither() * smoothstep(3.4, 2.5, r), 1.); }`);
   const column = mind.program(`attribute vec2 aQ; ${mind.PROJECT} varying vec2 vQ;
-    void main(){ vQ = vec2(aQ.x, aQ.y * .5 + .5); vec3 v = view(vec3(0., vQ.y * 1.9, 0.)); v.x += aQ.x * mix(.40, .95, vQ.y); gl_Position = clip(px(v)); }`,
+    void main(){ vQ = vec2(aQ.x, aQ.y * .5 + .5); vec3 v = view(vec3(0., vQ.y * 1.9, 0.)); v.x += aQ.x * mix(.44, .98, vQ.y); gl_Position = clip(px(v)); }`,
   `precision highp float; varying vec2 vQ; uniform float uGlow, uFlash; ${mind.DITHER}
     void main(){ float x = vQ.x; float a = (exp(-x * x * 3.5) - .03) * pow(1. - vQ.y, 1.7) * smoothstep(0., .04, vQ.y) * (.050 * uGlow + .10 * uFlash);
       gl_FragColor = vec4(vec3(1., .88, .76) * max(a, 0.) + dither() * step(.004, a), 1.); }`);
@@ -117,15 +153,15 @@
   addEventListener('pointerup', release); addEventListener('pointercancel', release);
   document.documentElement.addEventListener('pointerleave', () => { handOn = false; });
 
-  // ---- fit: the device stands on its label, the cast fills the space above ----
+  // ---- fit: the opening sits just above its label, the cast fills the space above ----
   let quality = Math.min(small ? 2 : 1.75, devicePixelRatio || 1);
   const stacked = matchMedia('(max-width:820px) and (orientation:portrait)');
   function fit() {
     const box = canvas.getBoundingClientRect(), W = box.width, H = box.height;
     const top = stacked.matches ? buttons[4].getBoundingClientRect().bottom - box.top - 6 : name.offsetHeight - 6;
     const floor = label.getBoundingClientRect().top - box.top - 20;
-    const S = Math.max(60, Math.min((floor - top) / 2.55, W * 0.43));
-    const oy = floor - 0.38 * S - Math.max(0, (floor - top - 2.55 * S) * 0.35);
+    const S = Math.max(60, Math.min((floor - top) / 2.45, W * 0.43));
+    const oy = floor - 0.26 * S - Math.max(0, (floor - top - 2.45 * S) * 0.35);
     mind.size(W, H, quality, S, oy);
     mind.grow(buttons.map((b) => {
       const r = b.getBoundingClientRect();
@@ -175,14 +211,14 @@
     const m = still ? 0 : 1;
     mind.look(m * (0.035 * Math.sin(t * 0.11) + lookX * 0.07), PITCH + m * (0.012 * Math.sin(t * 0.17) + lookY * 0.03));
     mind.begin();
-    gl.disable(gl.BLEND);
-    mind.use(device);
-    mind.attribs(device, lathe.b, [['aP', 3, 0], ['aN', 3, 3], ['aM', 1, 6]], 7);
-    gl.uniform1f(device.u.uGlow, glow); gl.uniform1f(device.u.uFlash, flash);
-    gl.drawArrays(gl.TRIANGLES, 0, lathe.n); mind.clearAttribs();
-    mind.light();
-    mind.drawField(still ? 6 : t);
-    soft(pool); soft(column);
+    const ts = still ? 6 : t;
+    mind.light(); mind.drawSynapses(ts, false); soft(pool);
+    mind.matter(); mind.use(opening);
+    mind.attribs(opening, surface.b, [['aP', 3, 0]], 3);
+    gl.uniform1f(opening.u.uGlow, glow); gl.uniform1f(opening.u.uFlash, flash);
+    gl.uniform1f(opening.u.uIn, mind.entry[Math.max(0, current)]); gl.uniform1f(opening.u.uRun, Math.max(0, t - castAt - TRAVEL * 0.92));
+    gl.drawArrays(gl.TRIANGLES, 0, surface.n); mind.clearAttribs();
+    mind.light(); mind.drawSynapses(ts, true); soft(column);
     mind.use(grain);
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
     mind.attribs(grain, posBuf, [['aP', 3, 0]], 3); mind.attribs(grain, kindBuf, [['aK', 2, 0]], 2);

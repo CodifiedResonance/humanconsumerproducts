@@ -118,7 +118,7 @@
 
   function create(canvas) {
     const gl = canvas.getContext('webgl', { alpha: false, antialias: true, powerPreference: 'high-performance' });
-    if (!gl || !gl.getExtension('OES_element_index_uint')) return null;
+    if (!gl || !gl.getExtension('OES_element_index_uint') || !gl.getExtension('OES_standard_derivatives')) return null;
 
     function program(vs, fs) {
       const p = gl.createProgram();
@@ -162,7 +162,7 @@
     const cam = { R: new Float32Array(9), W: 1, H: 1, dpr: 1, F: 1, D: 7, S: 100, oy: 0 };
     const mind = {
       gl, cam, program, buffer, attribs, clearAttribs, rng, PROJECT, DITHER,
-      glow: 0, ring: 30, act: -1, head: 9, hover: -1,
+      entry: [], glow: 0, ring: 30, act: -1, head: 9, hover: -1,
       look(yaw, pitch) {
         const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), r = cam.R;
         // column-major: pitch * yaw
@@ -189,9 +189,11 @@
         points.forEach((pt, i) => {
           const x = (pt[0] - cam.W / 2) / cam.S, y0 = (cam.oy - pt[1]) / cam.S;
           const a = [x, y0 * cp, -y0 * sp], side = Math.sign(x) || 1;
-          const b = [side * 0.57, -0.17, 0.08];
+          // each nerve climbs in from the dark and meets the opening at its own point on the rim
+          const phi = [0.05, -0.1, 0.5, 0.2, 0.55][i % 5], b = [side * 0.434 * Math.cos(phi), 0, 0.434 * Math.sin(phi)];
+          mind.entry[i] = Math.atan2(b[2], b[0]);
           const h = Math.hypot(a[0] - b[0], a[1] - b[1]);
-          const c1 = [a[0] - side * h * 0.10, a[1] - h * 0.42, a[2] + 0.25], c2 = [b[0] + side * h * 0.55, b[1] - 0.05, b[2] + 0.2];
+          const c1 = [a[0] - side * h * 0.10, a[1] - h * 0.42, a[2] + 0.25], c2 = [b[0] + side * h * 0.5, b[1] - 0.34, b[2] + 0.22];
           const f1 = R() * 6, f2 = R() * 6, n = 90, main = [];
           for (let k = 0; k <= n; k++) {
             const u = k / n, v = 1 - u, w = 0.035 * h * Math.sin(Math.PI * u);
@@ -219,24 +221,22 @@
       begin() {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0.0155, 0.0115, 0.012, 1);
-        gl.depthMask(true);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.enable(gl.DEPTH_TEST);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
       },
-      light() { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); },
-      drawField(t) {
+      light() { gl.blendFunc(gl.ONE, gl.ONE); },
+      matter() { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); },
+      drawSynapses(t, nerve) {
         mind.use(ribbon);
         const u = ribbon.u;
         gl.uniform1f(u.uT, t); gl.uniform1f(u.uGlow, mind.glow); gl.uniform1f(u.uRing, mind.ring);
         gl.uniform1f(u.uAct, mind.act); gl.uniform1f(u.uHead, mind.head); gl.uniform1f(u.uHov, mind.hover);
         gl.uniform1f(u.uPx, cam.dpr * 0.5);
-        [[field, 0], [nerves, 1]].forEach(([m, nerve]) => {
-          if (!m) return;
-          gl.uniform1f(u.uNerve, nerve);
-          attribs(ribbon, m.v, LAY, 10);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i);
-          gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0);
-        });
+        const m = nerve ? nerves : field;
+        gl.uniform1f(u.uNerve, nerve ? 1 : 0);
+        attribs(ribbon, m.v, LAY, 10);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i);
+        gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0);
         clearAttribs();
       }
     };
