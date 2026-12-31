@@ -74,7 +74,7 @@
       gl_PointSize = max(1.5, uSize * aK.y * uD / a.z);
       float near = clamp((uD + 1.1 - a.z) / 2.2, 0., 1.);
       float e = smoothstep(0., .16, aP.y) * (.16 + .50 * near * near) * (.82 + .18 * sin(uT * 2.1 + aK.y * 91.)) * (.4 + .6 * uGlow);
-      vC = mix(vec3(1., .87, .74), vec3(.72, .79, 1.), aK.x) * e;
+      vC = mix(vec3(1., .87, .74), vec3(.604, .816, 1.), aK.x) * e;
     }`,
   `precision mediump float; varying vec3 vC;
     void main(){ vec2 q = gl_PointCoord * 2. - 1.; float r = dot(q, q); if (r > 1.) discard; gl_FragColor = vec4(vC * (exp(-r * 5.) - .0067), 1.); }`);

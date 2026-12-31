@@ -36,7 +36,10 @@
       float e = (.12 + .16 * me + .16 * hov) * ends + me * p * 1.25 * ends;
       vC = mix(rest, fire, clamp(e * 1.4, 0., 1.)) * e * thin;
     } else {
-      float P = 15., head = mod(uT * 1.15 + aA.w * P, P), tail = head - aA.z;
+      float P = 15., turn = uT * 1.15 / P + aA.w, head = fract(turn) * P, tail = head - aA.z;
+      // now and again a thought runs Vault blue: bright at the head, deeper behind
+      float blue = step(.84, fract(sin(floor(turn) * 12.9898 + aA.w * 78.233) * 43758.5453));
+      vec3 vault = mix(vec3(.23, .61, .85), vec3(.604, .816, 1.), exp(-max(tail, 0.) * 3.));
       float p = tail > 0. ? exp(-tail * 2.6) : exp(tail * 16.);
       p *= 1. - smoothstep(3.5, 6., head);
       float r = length(aP - vec3(0., 1., 0.));
@@ -44,7 +47,8 @@
       float q = (r - uRing) / .55, ring = exp(-q * q) * exp(-uRing * .32) * .5;
       float fog = exp(-max(0., a.z - uD) * .13) * smoothstep(.5, 2.4, a.z);
       float e = .20 + p * .50 + lit * .24 + ring;
-      vC = mix(rest, fire, clamp(p * .8 + ring, 0., 1.)) * e * fog * thin;
+      vec3 c = mix(rest, fire, clamp(p * .8 + ring, 0., 1.));
+      vC = mix(c, vault, blue * clamp(p * 2.2, 0., 1.)) * (e + blue * p * .25) * fog * thin;
     }
     a.xy += vec2(-dir.y, dir.x) * aA.x * hw;
     gl_Position = clip(a);
