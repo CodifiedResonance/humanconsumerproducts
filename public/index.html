@@ -52,6 +52,9 @@ h1{font-size:26px;margin-bottom:2px}
 #thoughts button:nth-child(4){left:27%;top:198px}
 #thoughts button:nth-child(5){left:75%;top:206px}
 }
+/* no 3D graphics in this browser: one cast, held still */
+.still #thoughts,.still canvas{display:none}
+.still::before{content:"";position:absolute;left:0;right:0;top:0;bottom:148px;background:url(still.jpg) center bottom/auto min(100%,120vw) no-repeat;-webkit-mask:radial-gradient(closest-side at 50% 62%,#000 55%,transparent);mask:radial-gradient(closest-side at 50% 62%,#000 55%,transparent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>

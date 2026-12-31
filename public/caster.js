@@ -3,8 +3,10 @@
   const canvas = document.getElementById('mind');
   const buttons = [...document.querySelectorAll('#thoughts button')];
   const label = document.querySelector('.label'), name = document.querySelector('.name');
-  const mind = Mind.create(canvas);
-  if (!mind) return;
+  const stillLife = () => canvas.parentNode.classList.add('still');
+  let mind = null;
+  try { mind = Mind.create(canvas); } catch (_) {}
+  if (!mind) return stillLife();
   const { gl, cam } = mind;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const small = Math.min(innerWidth, innerHeight) < 600;
@@ -229,7 +231,7 @@
   }
 
   let last = 0, slow = 0, dead = false;
-  canvas.addEventListener('webglcontextlost', () => { dead = true; });
+  canvas.addEventListener('webglcontextlost', () => { dead = true; stillLife(); });
   function frame(ms) {
     if (dead) return;
     requestAnimationFrame(frame);
